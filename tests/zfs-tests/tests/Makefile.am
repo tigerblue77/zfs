@@ -1246,6 +1246,7 @@ ZTS_SCRIPT_FILES = \
 	functional/cli_root/zhack/zhack_label_repair_003.ksh \
 	functional/cli_root/zhack/zhack_label_repair_004.ksh \
 	functional/cli_root/zhack/zhack_mos_scan_reclaim.ksh \
+	functional/cli_root/zhack/zhack_metaslab_append.ksh \
 	functional/cli_root/zhack/zhack_metaslab_leak.ksh \
 	functional/cli_root/zhack/zhack_scrub_001_pos.ksh \
 	functional/cli_root/zhack/zhack_scrub_002_pos.ksh \
