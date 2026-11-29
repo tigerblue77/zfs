@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: CDDL-1.0
+# The arms of TASK-1129-HRA7: every combination of the four levers that
+# moved fsync or read latency in TASK-1121-HRA1 to HRA6, at the levels that
+# moved them.  Code tree (hr-trees.sh, built under $TREES), blk-wbt target
+# of the five disks (wbt_lat_usec; 0 = off), hddsim's NCQ priority (2:
+# marked commands first in the NCQ and ahead of the drive's forced
+# destaging), then the module parameters the arm writes after loading its
+# tree ("-" none).
+#   R0 side: OpenZFS 2.4.4 (R; RQ with PR2 v2's zfs_vdev_disk_rt_mask).
+#   P1 side: PR1, zfs_vdev_disk_sync_writes=1 (P; PQ with rt_mask).
+#   QR2, PQR2: rt_mask=1, synchronous reads marked; PQ32: rt_mask=3, the
+#     synchronous writes too (the rig marker marks a write only when it
+#     carries REQ_SYNC|REQ_IDLE, which PR1's sync_writes=1 sets, so 2.4.4
+#     has no rt_mask=3 arm).
+#   S: zfs_immediate_write_sz=131072, the guest's small writes (4 to 64 KiB)
+#     logged as copies, its 512 KiB media writes still indirect.
+#   I: zfs_immediate_write_sz=2097152, every guest write logged as a copy
+#     (any value above 524288 does the same with this guest).
+#   W: blk-wbt off.
+# Every point reloads its tree's modules, so every other parameter is at
+# the tree's default, plus the rig's common settings (TUNE in hr-bench.sh).
+#
+# ARM   TREE WBT   NCQ_PRIO PARAMETERS
+R0      R    75000 0        -
+R0S     R    75000 0        zfs_immediate_write_sz=131072
+R0I     R    75000 0        zfs_immediate_write_sz=2097152
+R0W     R    0     0        -
+R0SW    R    0     0        zfs_immediate_write_sz=131072
+R0IW    R    0     0        zfs_immediate_write_sz=2097152
+QR2     RQ   75000 2        zfs_vdev_disk_rt_mask=1
+QR2S    RQ   75000 2        zfs_vdev_disk_rt_mask=1 zfs_immediate_write_sz=131072
+QR2I    RQ   75000 2        zfs_vdev_disk_rt_mask=1 zfs_immediate_write_sz=2097152
+QR2W    RQ   0     2        zfs_vdev_disk_rt_mask=1
+QR2SW   RQ   0     2        zfs_vdev_disk_rt_mask=1 zfs_immediate_write_sz=131072
+QR2IW   RQ   0     2        zfs_vdev_disk_rt_mask=1 zfs_immediate_write_sz=2097152
+P1      P    75000 0        zfs_vdev_disk_sync_writes=1
+P1S     P    75000 0        zfs_vdev_disk_sync_writes=1 zfs_immediate_write_sz=131072
+P1I     P    75000 0        zfs_vdev_disk_sync_writes=1 zfs_immediate_write_sz=2097152
+P1W     P    0     0        zfs_vdev_disk_sync_writes=1
+P1SW    P    0     0        zfs_vdev_disk_sync_writes=1 zfs_immediate_write_sz=131072
+P1IW    P    0     0        zfs_vdev_disk_sync_writes=1 zfs_immediate_write_sz=2097152
+PQR2    PQ   75000 2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=1
+PQR2S   PQ   75000 2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=1 zfs_immediate_write_sz=131072
+PQR2I   PQ   75000 2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=1 zfs_immediate_write_sz=2097152
+PQR2W   PQ   0     2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=1
+PQR2SW  PQ   0     2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=1 zfs_immediate_write_sz=131072
+PQR2IW  PQ   0     2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=1 zfs_immediate_write_sz=2097152
+PQ32    PQ   75000 2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=3
+PQ32S   PQ   75000 2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=3 zfs_immediate_write_sz=131072
+PQ32I   PQ   75000 2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=3 zfs_immediate_write_sz=2097152
+PQ32W   PQ   0     2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=3
+PQ32SW  PQ   0     2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=3 zfs_immediate_write_sz=131072
+PQ32IW  PQ   0     2        zfs_vdev_disk_sync_writes=1 zfs_vdev_disk_rt_mask=3 zfs_immediate_write_sz=2097152
