@@ -36,12 +36,11 @@
 verify_runnable "global"
 
 DEVICE_DIR=$TEST_BASE_DIR/dev_destroy-readonly-test
-MNTPT=$TEST_BASE_DIR/destroy-readonly-mnt
 
 function cleanup
 {
 	poolexists $TESTPOOL1 && destroy_pool $TESTPOOL1
-	log_must rm -rf $DEVICE_DIR $MNTPT
+	log_must rm -rf $DEVICE_DIR
 }
 
 # Whether 'zpool import' lists the pool; -D lists destroyed pools.
@@ -56,8 +55,8 @@ log_onexit cleanup
 
 log_must mkdir -p $DEVICE_DIR
 log_must truncate -s $MINVDEVSIZE $DEVICE_DIR/disk
-log_must zpool create -f -O mountpoint=none $TESTPOOL1 $DEVICE_DIR/disk
-log_must zfs create -o mountpoint=$MNTPT $TESTPOOL1/$TESTFS1
+log_must zpool create -f $TESTPOOL1 $DEVICE_DIR/disk
+log_must zfs create $TESTPOOL1/$TESTFS1
 log_must zpool export $TESTPOOL1
 
 log_must zpool import -d $DEVICE_DIR -o readonly=on $TESTPOOL1

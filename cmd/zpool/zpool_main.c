@@ -2386,7 +2386,10 @@ zpool_do_destroy(int argc, char **argv)
 	if (zpool_get_prop_int(zhp, ZPOOL_PROP_READONLY, NULL)) {
 		(void) fprintf(stderr, "cannot destroy '%s': pool is "
 		    "imported read-only\nExport it, then import it "
-		    "read-write to destroy it.\n", zpool_get_name(zhp));
+		    "read-write to destroy it.\nIf it can only be imported "
+		    "read-only, 'zpool labelclear -f' on each of its\n"
+		    "devices erases the pool for good.\n",
+		    zpool_get_name(zhp));
 		zpool_close(zhp);
 		return (1);
 	}
