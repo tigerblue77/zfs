@@ -654,7 +654,12 @@ zfs_log_write(zilog_t *zilog, dmu_tx_t *tx, int txtype,
 		BP_ZERO(&lr->lr_blkptr);
 
 		itx->itx_private = ZTOZSB(zp);
-		itx->itx_sync = (zp->z_sync_cnt != 0);
+		/*
+		 * A file in an xattr directory is logged as sync: fsync of
+		 * its owner only promotes the owner's async itxs.
+		 */
+		itx->itx_sync = (zp->z_sync_cnt != 0 ||
+		    (zp->z_pflags & ZFS_XATTR) != 0);
 		itx->itx_gen = gen;
 
 		if (resid == len) {
@@ -691,7 +696,12 @@ zfs_log_truncate(zilog_t *zilog, dmu_tx_t *tx, int txtype,
 	lr->lr_offset = off;
 	lr->lr_length = len;
 
-	itx->itx_sync = (zp->z_sync_cnt != 0);
+	/*
+	 * A file in an xattr directory is logged as sync: fsync of
+	 * its owner only promotes the owner's async itxs.
+	 */
+	itx->itx_sync = (zp->z_sync_cnt != 0 ||
+	    (zp->z_pflags & ZFS_XATTR) != 0);
 	zil_itx_assign(zilog, itx, tx);
 }
 
