@@ -249,6 +249,18 @@ zfs_xattr_owner_unlinked(znode_t *zp)
 }
 
 /*
+ * Whether an itx for zp is sync.  A file in an xattr directory is always
+ * logged as sync: fsync of its owner only promotes the owner's async itxs,
+ * and the itxs of one file must not be split between the async and sync
+ * lists, or a later commit could log them out of order.
+ */
+static boolean_t
+zfs_log_itx_sync(znode_t *zp)
+{
+	return (zp->z_sync_cnt != 0 || (zp->z_pflags & ZFS_XATTR) != 0);
+}
+
+/*
  * Handles TX_CREATE, TX_CREATE_ATTR, TX_MKDIR, TX_MKDIR_ATTR and
  * TK_MKXATTR transactions.
  *
@@ -654,7 +666,7 @@ zfs_log_write(zilog_t *zilog, dmu_tx_t *tx, int txtype,
 		BP_ZERO(&lr->lr_blkptr);
 
 		itx->itx_private = ZTOZSB(zp);
-		itx->itx_sync = (zp->z_sync_cnt != 0);
+		itx->itx_sync = zfs_log_itx_sync(zp);
 		itx->itx_gen = gen;
 
 		if (resid == len) {
@@ -691,7 +703,7 @@ zfs_log_truncate(zilog_t *zilog, dmu_tx_t *tx, int txtype,
 	lr->lr_offset = off;
 	lr->lr_length = len;
 
-	itx->itx_sync = (zp->z_sync_cnt != 0);
+	itx->itx_sync = zfs_log_itx_sync(zp);
 	zil_itx_assign(zilog, itx, tx);
 }
 
@@ -753,7 +765,7 @@ zfs_log_setattr(zilog_t *zilog, dmu_tx_t *tx, int txtype,
 	if (fuidp)
 		(void) zfs_log_fuid_domains(fuidp, start);
 
-	itx->itx_sync = (zp->z_sync_cnt != 0);
+	itx->itx_sync = zfs_log_itx_sync(zp);
 	zil_itx_assign(zilog, itx, tx);
 }
 
@@ -785,7 +797,7 @@ zfs_log_setsaxattr(zilog_t *zilog, dmu_tx_t *tx, int txtype,
 		lr->lr_size = 0;
 	}
 
-	itx->itx_sync = (zp->z_sync_cnt != 0);
+	itx->itx_sync = zfs_log_itx_sync(zp);
 	zil_itx_assign(zilog, itx, tx);
 }
 
@@ -851,7 +863,7 @@ zfs_log_acl(zilog_t *zilog, dmu_tx_t *tx, znode_t *zp,
 		}
 	}
 
-	itx->itx_sync = (zp->z_sync_cnt != 0);
+	itx->itx_sync = zfs_log_itx_sync(zp);
 	zil_itx_assign(zilog, itx, tx);
 }
 
@@ -889,7 +901,7 @@ zfs_log_clone_range(zilog_t *zilog, dmu_tx_t *tx, int txtype, znode_t *zp,
 		lr->lr_nbps = partnbps;
 		memcpy(lr->lr_bps, bps, sizeof (bps[0]) * partnbps);
 
-		itx->itx_sync = (zp->z_sync_cnt != 0);
+		itx->itx_sync = zfs_log_itx_sync(zp);
 
 		zil_itx_assign(zilog, itx, tx);
 
