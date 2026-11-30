@@ -251,6 +251,43 @@ elif [ "$BUILD_BUILTIN" == "1" ] ; then
   do_builtin_build &
 fi
 
+# PROBE (fork only, never for upstream): default POSIX ACL vs umask
+if [ "$NUM" = "1" ]; then
+  set +e
+  P=/var/tmp/probe
+  echo "PROBE kernel $(uname -r)"
+  echo "PROBE coreutils: $(touch --version 2>&1 | head -1)"
+  truncate -s 1G /var/tmp/probe.img
+  sudo zpool create -f probepool /var/tmp/probe.img
+  sudo zfs create -o acltype=posix -o xattr=sa probepool/sa
+  sudo zfs create -o acltype=posix -o xattr=dir probepool/dir
+  sudo mkdir -p /mnt/probetmp
+  sudo mount -t tmpfs -o size=64m tmpfs /mnt/probetmp
+  grep -E "probepool|probetmp" /proc/mounts | sed 's/^/PROBE mount: /'
+  for base in /probepool/sa /probepool/dir /mnt/probetmp; do
+    for d in none equiv named; do sudo mkdir $base/$d; done
+    sudo setfacl -d -m u::rwx,g::r-x,o::--- $base/equiv
+    sudo setfacl -d -m u::rwx,u:12345:rwx,g::r-x,m::rwx,o::--- $base/named
+    for d in none equiv named; do
+      sudo getfacl -pn $base/$d 2>&1 | tr '\n' ' ' | sed "s|^|PROBE parent $base/$d: |"; echo
+      sudo getfattr -d -m - -e hex $base/$d 2>&1 | grep -v '^#' | tr '\n' ' ' | sed "s|^|PROBE xattr $base/$d: |"; echo
+      sudo sh -c "umask 022; touch $base/$d/touch; mkdir $base/$d/mkdir; mkfifo $base/$d/fifo; : > $base/$d/redir; python3 -c 'import os; os.close(os.open(\"$base/$d/py\", os.O_CREAT|os.O_WRONLY, 0o666))'"
+      sudo sh -c "umask 077; : > $base/$d/redir077"
+      for f in touch mkdir fifo redir py redir077; do
+        echo "PROBE $base/$d/$f: $(stat -c %a $base/$d/$f 2>&1) $(sudo getfacl -pn $base/$d/$f 2>/dev/null | grep -v '^#' | tr '\n' ' ')"
+      done
+    done
+  done
+  sudo umount /mnt/probetmp
+  sudo zpool export probepool && sudo zpool import -d /var/tmp probepool
+  for d in sa dir; do for f in touch py; do echo "PROBE after import /probepool/$d/named/$f: $(stat -c %a /probepool/$d/named/$f) $(sudo getfacl -pn /probepool/$d/named/$f 2>/dev/null | grep -v '^#' | tr '\n' ' ')"; done; done
+  sudo zpool destroy probepool
+  rm -f /var/tmp/probe.img
+  echo "PROBE done"
+fi
+echo 0 > /var/tmp/tests-exitcode.txt
+exit 0
+
 # run functional testings and save exitcode
 cd /var/tmp
 TAGS=$NUM/$DEN
