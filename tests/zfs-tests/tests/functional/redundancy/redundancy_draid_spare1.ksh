@@ -90,8 +90,12 @@ for replace_mode in "healing" "sequential"; do
 	log_must check_pool_status $TESTPOOL "errors" "No known data errors"
 
 	# Verify that after clearing the 1st faulted vdev, all is healed.
+	# Its spare is detached when the resilver that the clear starts
+	# completes.  Wait for that rather than for "resilvered", which an
+	# earlier replace already left in the status, so that the scrub
+	# below cannot start in place of that resilver.
 	log_must zpool clear $TESTPOOL "$BASEDIR/vdev0"
-	log_must wait_resilvered $TESTPOOL
+	log_must wait_hotspare_state $TESTPOOL "draid${parity}-0-0" "AVAIL"
 	log_must verify_draid_pool $TESTPOOL $replace_mode
 
 	cleanup
