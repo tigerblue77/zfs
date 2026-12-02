@@ -8518,6 +8518,21 @@ wait_callback(zpool_handle_t *zhp, void *data)
 	return (zpool_wait(zhp, *act));
 }
 
+/*
+ * A scrub requested while a device still needs to be resilvered runs as
+ * that resilver, so wait for a resilver before waiting for the scrub.
+ */
+static int
+scrub_wait_callback(zpool_handle_t *zhp, void *data)
+{
+	(void) data;
+	int error = zpool_wait(zhp, ZPOOL_WAIT_RESILVER);
+
+	if (error == 0)
+		error = zpool_wait(zhp, ZPOOL_WAIT_SCRUB);
+	return (error);
+}
+
 static time_t
 date_string_to_sec(const char *timestr, boolean_t rounding)
 {
@@ -8706,7 +8721,8 @@ zpool_do_scrub(int argc, char **argv)
 	if (wait && !error) {
 		zpool_wait_activity_t act = ZPOOL_WAIT_SCRUB;
 		error = for_each_pool(argc, argv, B_TRUE, NULL, ZFS_TYPE_POOL,
-		    B_FALSE, wait_callback, &act);
+		    B_FALSE, is_error_scrub ? wait_callback :
+		    scrub_wait_callback, &act);
 	}
 
 	return (error);

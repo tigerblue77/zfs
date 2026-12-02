@@ -1009,6 +1009,18 @@ dsl_scan_setup_sync(void *arg, dmu_tx_t *tx)
 
 		if (vdev_resilver_needed(spa->spa_root_vdev,
 		    &scn->scn_phys.scn_min_txg, &scn->scn_phys.scn_max_txg)) {
+			/*
+			 * A device lacks these txgs, so the scan is limited
+			 * to them and must repair it.  Run it as a resilver
+			 * even if a scrub was requested, e.g. before a
+			 * resilver requested asynchronously could start (its
+			 * scn_restart_txg was cleared above): a scrub would
+			 * also read the copies known to be stale and count
+			 * each one as a checksum error.
+			 */
+			scn->scn_phys.scn_func = POOL_SCAN_RESILVER;
+			scn->scn_phys.scn_flags = 0;
+
 			nvlist_t *aux = fnvlist_alloc();
 			fnvlist_add_string(aux, ZFS_EV_RESILVER_TYPE,
 			    "healing");
@@ -1075,7 +1087,8 @@ dsl_scan_setup_sync(void *arg, dmu_tx_t *tx)
 
 	spa_history_log_internal(spa, "scan setup", tx,
 	    "func=%u mintxg=%llu maxtxg=%llu",
-	    setup_sync_arg->func, (u_longlong_t)scn->scn_phys.scn_min_txg,
+	    (uint_t)scn->scn_phys.scn_func,
+	    (u_longlong_t)scn->scn_phys.scn_min_txg,
 	    (u_longlong_t)scn->scn_phys.scn_max_txg);
 }
 
