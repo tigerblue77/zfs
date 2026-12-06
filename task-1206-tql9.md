@@ -27,7 +27,7 @@ What stays at the VM's size, whatever the online CPUs: `num_possible_cpus()` and
 | What | Source | Commit | Tree |
 |---|---|---|---|
 | master (upstream) | https://github.com/openzfs/zfs, branch `master` | `17d376863dfa66061ee6e0fa9c57ab6948eef47e` | `c97825e5ebccba992d0855652aa07bd9e203f3b4` |
-| kit | fork branch `vm-kit-tql9` | `dfb0be8357535de83d7b0793ad72b9b465e3e134` (no parent) | `052ce526735a12f445e0a0b0fcfd664f55b6d6e2` |
+| kit | fork branch `vm-kit-tql9` | `83b598df612ea63d7a11dacfbf96cb6ea1b7d6f6` (no parent) | `d7909eb52911445bb8583f7d0f1c31a52b42f547` |
 
 The kit holds three files: `tql9-bench.sh` (the driver: `plan`, `setup`, `check`, `smoke`, `lockprobe`, `quiet SECONDS`, `pass NAME [N ...]`, `timerule NAME`, `lock`, `teardown`; read its header), `tql9-report.py` (the summary and the rules below; `--plan` prints the same plan as the driver) and `tql4-lock.py` (TASK-1129-TQL4's lock tool, byte for byte, which `lock` calls; the report does not import it).
 
@@ -139,11 +139,11 @@ printf 'T0=%s\nSHAPE=40x2\n' "<T0>" > $L/env
 L=/var/log/task-1206-tql9; T=/var/tmp/task-1206-tql9
 cd $L/bin && git init -q . && git fetch -q --depth 2 https://github.com/tigerblue77/zfs vm-kit-tql9
 git rev-parse FETCH_HEAD 'FETCH_HEAD^{tree}'; git rev-parse -q --verify 'FETCH_HEAD~1' || echo "no parent"
-test "$(git rev-parse FETCH_HEAD)" = dfb0be8357535de83d7b0793ad72b9b465e3e134 && echo kit commit OK
-test "$(git rev-parse 'FETCH_HEAD^{tree}')" = 052ce526735a12f445e0a0b0fcfd664f55b6d6e2 && echo kit tree OK
+test "$(git rev-parse FETCH_HEAD)" = 83b598df612ea63d7a11dacfbf96cb6ea1b7d6f6 && echo kit commit OK
+test "$(git rev-parse 'FETCH_HEAD^{tree}')" = d7909eb52911445bb8583f7d0f1c31a52b42f547 && echo kit tree OK
 git checkout -q FETCH_HEAD && git ls-files -s | awk '{print $1, $4}'
 printf '%s  %s\n' \
-    bcbffbf2c77bbab45362db1d375ed1d30d1302fed507b4b1997c3578426e31af tql9-bench.sh \
+    2121af383560de77de31433c80adb946b480ce9393e06102d89e6a17a45e03c4 tql9-bench.sh \
     52bcfdea01fc2b2184445f2265df2089d9812c01036dc76865d02037392ea6e4 tql9-report.py \
     55d0add5fafc97f25c8461470e5561f0ea9e6ccea699edfa3f819051ed96f18b tql4-lock.py > $T/kit.sha256
 sha256sum -c $T/kit.sha256 && rm $T/kit.sha256
