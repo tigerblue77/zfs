@@ -10235,6 +10235,9 @@ spa_async_autoexpand(spa_t *spa, vdev_t *vd)
 	spa_event_notify(vd->vdev_spa, vd, NULL, ESC_ZFS_VDEV_AUTOEXPAND);
 }
 
+/* VM test only, never upstream. */
+static uint_t zfs_rsv_test_delay_ms = 0;
+
 static __attribute__((noreturn)) void
 spa_async_thread(void *arg)
 {
@@ -10330,6 +10333,13 @@ spa_async_thread(void *arg)
 	    tasks & SPA_ASYNC_REBUILD_DONE ||
 	    tasks & SPA_ASYNC_DETACH_SPARE) {
 		spa_vdev_resilver_done(spa);
+	}
+
+	if ((tasks & SPA_ASYNC_RESILVER) && zfs_rsv_test_delay_ms != 0) {
+		zfs_dbgmsg("rsv-test: holding a resilver request for %u ms",
+		    zfs_rsv_test_delay_ms);
+		delay(MSEC_TO_TICK(zfs_rsv_test_delay_ms));
+		zfs_dbgmsg("rsv-test: resilver request released");
 	}
 
 	/*
@@ -12572,3 +12582,6 @@ ZFS_MODULE_PARAM(zfs_zio, zio_, taskq_write_tpq, UINT, ZMOD_RW,
 ZFS_MODULE_PARAM(zfs, zfs_, ccw_retry_interval, INT, ZMOD_RW,
 	"Configuration cache file write, retry after failure, interval "
 	"(seconds)");
+
+ZFS_MODULE_PARAM(zfs, zfs_, rsv_test_delay_ms, UINT, ZMOD_RW,
+	"VM test only: hold a resilver request in the async thread (ms)");
