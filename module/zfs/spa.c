@@ -212,6 +212,12 @@ static const boolean_t spa_create_process = B_TRUE; /* no process => no sysdc */
 static uint_t	zio_taskq_write_tpq = 16;
 
 /*
+ * Pick the write issue taskq of each zio on its own, instead of the one of
+ * its allocator.  The allocator, and so the order of allocation, is kept.
+ */
+static int	zio_taskq_write_spread = 0;
+
+/*
  * Report any spa_load_verify errors found, but do not fail spa_load.
  * This is used by zdb to analyze non-idle pools.
  */
@@ -1708,7 +1714,7 @@ spa_taskq_dispatch(spa_t *spa, zio_type_t t, zio_taskq_type_t q,
 	if (tqs->stqs_count == 1) {
 		tq = tqs->stqs_taskq[0];
 	} else if ((t == ZIO_TYPE_WRITE) && (q == ZIO_TASKQ_ISSUE) &&
-	    ZIO_HAS_ALLOCATOR(zio)) {
+	    ZIO_HAS_ALLOCATOR(zio) && !zio_taskq_write_spread) {
 		tq = tqs->stqs_taskq[zio->io_allocator % tqs->stqs_count];
 	} else {
 		tq = tqs->stqs_taskq[((uint64_t)gethrtime()) % tqs->stqs_count];
@@ -12560,6 +12566,9 @@ ZFS_MODULE_VIRTUAL_PARAM_CALL(zfs_zio, zio_, taskq_free,
 
 ZFS_MODULE_PARAM(zfs_zio, zio_, taskq_write_tpq, UINT, ZMOD_RW,
 	"Number of CPUs per write issue taskq");
+
+ZFS_MODULE_PARAM(zfs_zio, zio_, taskq_write_spread, INT, ZMOD_RW,
+	"Pick the write issue taskq per zio, not per allocator");
 
 ZFS_MODULE_PARAM(zfs, zfs_, ccw_retry_interval, INT, ZMOD_RW,
 	"Configuration cache file write, retry after failure, interval "
