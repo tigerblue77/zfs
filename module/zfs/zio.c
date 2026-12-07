@@ -2732,11 +2732,14 @@ zio_execute_stage(zio_t *zio)
 	 * If we are in interrupt context and this pipeline stage will grab
 	 * a config lock that is held across I/O, or may wait for an I/O that
 	 * needs an interrupt thread to complete, issue async to avoid deadlock.
+	 * Besides logical I/O, this covers I/O to a RAID-Z vdev: while it is
+	 * being expanded, starting one waits for the reflow of its range.
 	 *
 	 * For VDEV_IO_START, we cut in line so that the io will be sent to
 	 * disk promptly.
 	 */
-	if ((stage & ZIO_BLOCKING_STAGES) && zio->io_vd == NULL &&
+	if ((stage & ZIO_BLOCKING_STAGES) &&
+	    (zio->io_vd == NULL || zio->io_vd->vdev_ops == &vdev_raidz_ops) &&
 	    zio_taskq_member(zio, ZIO_TASKQ_INTERRUPT)) {
 		boolean_t cut = (stage == ZIO_STAGE_VDEV_IO_START) ?
 		    zio_requeue_io_start_cut_in_line : B_FALSE;
