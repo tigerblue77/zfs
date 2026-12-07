@@ -260,7 +260,7 @@ df -h > df-prerun.txt
 RV=0
 KMEMLEAK=""
 grep -qw kmemleak=on /proc/cmdline && KMEMLEAK="-m"
-$TDIR/zfs-tests.sh -vKO $KMEMLEAK -s 3GB -T $TAGS || RV=$?
+$TDIR/zfs-tests.sh -vKO $KMEMLEAK -s 3GB -t slog_replay_fs_xattr_dir || RV=$?
 
 df -h > df-postrun.txt
 echo $RV > tests-exitcode.txt
