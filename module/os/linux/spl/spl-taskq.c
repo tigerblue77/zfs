@@ -143,6 +143,17 @@ MODULE_PARM_DESC(spl_taskq_thread_sequential,
 	"Create new taskq threads after N sequential tasks");
 
 /*
+ * Benchmark switch.  0: wake as before.  1: skip the wake-ups nobody waits
+ * for (a dispatch while no worker sleeps, a task done while nobody waits
+ * on the taskq).  2: as 1, and wake the worker of a dispatch only after
+ * dropping tq_lock.
+ */
+static int spl_taskq_wake_mode = 0;
+module_param(spl_taskq_wake_mode, int, 0644);
+MODULE_PARM_DESC(spl_taskq_wake_mode,
+	"0 wake as before, 1 skip needless wake-ups, 2 also wake after unlock");
+
+/*
  * Global system-wide dynamic task queue available for all consumers. This
  * taskq is not intended for long-running tasks; instead, a dedicated taskq
  * should be created.
@@ -691,12 +702,37 @@ EXPORT_SYMBOL(taskq_cancel_id);
 
 static int taskq_thread_spawn(taskq_t *tq);
 
+/*
+ * Called under tq_lock once a task is queued.  A worker adds itself to
+ * tq_work_waitq and removes itself under tq_lock, so the waitqueue is
+ * empty only when no worker sleeps.  Returns B_TRUE when the caller must
+ * wake a worker after dropping tq_lock.
+ */
+static boolean_t
+taskq_dispatch_wake(taskq_t *tq)
+{
+	int mode = READ_ONCE(spl_taskq_wake_mode);
+
+	if (mode == 0) {
+		wake_up(&tq->tq_work_waitq);
+		return (B_FALSE);
+	}
+	if (!waitqueue_active(&tq->tq_work_waitq))
+		return (B_FALSE);
+	if (mode == 1) {
+		wake_up(&tq->tq_work_waitq);
+		return (B_FALSE);
+	}
+	return (B_TRUE);
+}
+
 taskqid_t
 taskq_dispatch(taskq_t *tq, task_func_t func, void *arg, uint_t flags)
 {
 	taskq_ent_t *t;
 	taskqid_t rc = TASKQID_INVALID;
 	unsigned long irqflags;
+	boolean_t wake = B_FALSE;
 
 	ASSERT(tq);
 	ASSERT(func);
@@ -748,7 +784,7 @@ taskq_dispatch(taskq_t *tq, task_func_t func, void *arg, uint_t flags)
 
 	spin_unlock(&t->tqent_lock);
 
-	wake_up(&tq->tq_work_waitq);
+	wake = taskq_dispatch_wake(tq);
 
 	TQSTAT_INC(tq, tasks_dispatched);
 
@@ -757,6 +793,8 @@ taskq_dispatch(taskq_t *tq, task_func_t func, void *arg, uint_t flags)
 		(void) taskq_thread_spawn(tq);
 out:
 	spin_unlock_irqrestore(&tq->tq_lock, irqflags);
+	if (wake)
+		wake_up(&tq->tq_work_waitq);
 	return (rc);
 }
 EXPORT_SYMBOL(taskq_dispatch);
@@ -818,6 +856,7 @@ taskq_dispatch_ent(taskq_t *tq, task_func_t func, void *arg, uint_t flags,
     taskq_ent_t *t)
 {
 	unsigned long irqflags;
+	boolean_t wake = B_FALSE;
 	ASSERT(tq);
 	ASSERT(func);
 
@@ -871,7 +910,7 @@ taskq_dispatch_ent(taskq_t *tq, task_func_t func, void *arg, uint_t flags,
 
 	spin_unlock(&t->tqent_lock);
 
-	wake_up(&tq->tq_work_waitq);
+	wake = taskq_dispatch_wake(tq);
 
 	TQSTAT_INC(tq, tasks_dispatched);
 
@@ -880,6 +919,8 @@ taskq_dispatch_ent(taskq_t *tq, task_func_t func, void *arg, uint_t flags,
 		(void) taskq_thread_spawn(tq);
 out:
 	spin_unlock_irqrestore(&tq->tq_lock, irqflags);
+	if (wake)
+		wake_up(&tq->tq_work_waitq);
 }
 EXPORT_SYMBOL(taskq_dispatch_ent);
 
@@ -1134,7 +1175,9 @@ taskq_thread(void *args)
 
 			tqt->tqt_id = TASKQID_INVALID;
 			tqt->tqt_flags = 0;
-			wake_up_all(&tq->tq_wait_waitq);
+			if (READ_ONCE(spl_taskq_wake_mode) == 0 ||
+			    wq_has_sleeper(&tq->tq_wait_waitq))
+				wake_up_all(&tq->tq_wait_waitq);
 		} else
 			TQSTAT_INC(tq, thread_wakeups_nowork);
 
