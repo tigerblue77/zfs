@@ -1044,8 +1044,8 @@ tags = ['functional', 'rename_dirs']
 
 [tests/functional/replacement]
 tests = ['attach_import', 'attach_multiple', 'attach_rebuild',
-    'attach_resilver', 'attach_resilver_sit_out', 'detach',
-    'rebuild_disabled_feature', 'rebuild_draid_speculative',
+    'attach_resilver', 'attach_resilver_sit_out', 'attach_write_errors',
+    'detach', 'rebuild_disabled_feature', 'rebuild_draid_speculative',
     'rebuild_multiple', 'rebuild_online_leaf', 'rebuild_raidz',
     'replace_import', 'replace_rebuild', 'replace_resilver',
     'replace_resilver_sit_out', 'resilver_restart_001',
