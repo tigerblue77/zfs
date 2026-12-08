@@ -4094,8 +4094,6 @@ vdev_raidz_io_done(zio_t *zio)
 					raidz_col_t *prc =
 					    &rm->rm_phys_col[rc->rc_devidx];
 					rc->rc_error = prc->rc_error;
-					rc->rc_stale_cksum =
-					    prc->rc_stale_cksum;
 					rc->rc_tried = prc->rc_tried;
 					rc->rc_skipped = prc->rc_skipped;
 					if (c >= rr->rr_firstdatacol) {
