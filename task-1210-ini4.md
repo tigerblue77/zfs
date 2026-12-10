@@ -1,4 +1,4 @@
-TASK-1210-INI4 (from the coordinator session "main"): functional, about 45 minutes; 8 vCPU. Nothing is pushed or published. Report: /var/log/task-1210-ini4/report.md and the same text as your final message, last line `TASK-1210-INI4 DONE`.
+TASK-1210-INI4 (second version: the first had a wrong commit count in step 1) (from the coordinator session "main"): functional, about 45 minutes; 8 vCPU. Nothing is pushed or published. Report: /var/log/task-1210-ini4/report.md and the same text as your final message, last line `TASK-1210-INI4 DONE`.
 
 Question: the test `functional/cli_root/zpool_initialize/zpool_initialize_verify_checksums` was changed to export the pool, run `zdb -e -cc`, and import it again. In CI that version failed on two jobs with:
 
@@ -13,7 +13,7 @@ because another test disk still carried the label of an exported pool named `tes
 
 ## Sources and build
 
-1. A fresh full clone (not shallow) of `https://github.com/openzfs/zfs` under /var/tmp/task-1210-ini4/zfs; `origin/master` must contain `03a489c79c`. `git fetch https://github.com/tigerblue77/zfs rb1210-20097`: FETCH_HEAD must be `80635fa98fadb45b279ec4495c3e9c341be932fc`; `git log --oneline 03a489c79c..FETCH_HEAD` must list exactly 2 commits, the first (oldest) `4b3dbddd66`; and `git diff --stat FETCH_HEAD~1 FETCH_HEAD` must name only `tests/zfs-tests/tests/functional/cli_root/zpool_initialize/zpool_initialize_verify_checksums.ksh`. Stop and report if a check fails. Check FETCH_HEAD out detached.
+1. A fresh full clone (not shallow) of `https://github.com/openzfs/zfs` under /var/tmp/task-1210-ini4/zfs; `origin/master` must contain `03a489c79c`. `git fetch https://github.com/tigerblue77/zfs rb1210-20097`: FETCH_HEAD must be `80635fa98fadb45b279ec4495c3e9c341be932fc`; `git log --oneline --reverse 03a489c79c..FETCH_HEAD` must list exactly 3 commits, oldest first `5710c9dbdf`, `4b3dbddd66`, `80635fa98f` (the branch is based on an older master, `a1f4465b17`; that is expected, test that tree as it is); and `git diff --stat FETCH_HEAD~1 FETCH_HEAD` must name only `tests/zfs-tests/tests/functional/cli_root/zpool_initialize/zpool_initialize_verify_checksums.ksh`. Stop and report if a check fails. Check FETCH_HEAD out detached.
 2. Save the old version of the test for part B: `git fetch https://github.com/tigerblue77/zfs 1b7fc10757f3cc545cbe4b6914b1ddb783685ab6` (if the fetch by SHA is refused, report it and skip `ini4_old.ksh` in B) and `git show 1b7fc10757f3cc545cbe4b6914b1ddb783685ab6:tests/zfs-tests/tests/functional/cli_root/zpool_initialize/zpool_initialize_verify_checksums.ksh > /var/tmp/task-1210-ini4/old.ksh`.
 3. `./autogen.sh && ./configure --enable-debug && make -j$(nproc)`, modules and userspace; rc 0, report warnings outside objtool notes. Load the module once with the tree's `scripts/zfs.sh`; report the srcversion of the built and loaded zfs.ko and the load line.
 
