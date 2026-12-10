@@ -1,0 +1,232 @@
+From ea10d01abc0efcba8d30f48e128ab7eee01cc76b Mon Sep 17 00:00:00 2001
+From: Tigerblue77 <37409593+tigerblue77@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 18:38:14 +0000
+Subject: [PATCH] libzutil: verify label checksums when reading labels
+
+zpool_read_label() takes any label slot whose nvlist unpacks, while
+the kernel also checks its checksum, whose verifier is the label's
+offset.  So the import scan can take a device for a copy of another
+device's label.  When that copy is the only label left for a vdev, as
+after zpool remove, the import fails with "one or more devices is
+currently unavailable" although the pool is intact.
+
+Verify the checksum as the kernel does, with OpenSSL's SHA-256, after
+the other checks.
+
+Signed-off-by: Tigerblue77 <37409593+tigerblue77@users.noreply.github.com>
+---
+ lib/libzutil/Makefile.am                      |  3 +-
+ lib/libzutil/zutil_import.c                   | 56 ++++++++++++++++
+ tests/runfiles/common.run                     |  2 +-
+ tests/zfs-tests/tests/Makefile.am             |  1 +
+ .../zpool_import/import_misplaced_label.ksh   | 67 +++++++++++++++++++
+ 5 files changed, 127 insertions(+), 2 deletions(-)
+ create mode 100755 tests/zfs-tests/tests/functional/cli_root/zpool_import/import_misplaced_label.ksh
+
+diff --git a/lib/libzutil/Makefile.am b/lib/libzutil/Makefile.am
+index 3d20c52e31..5ef6d2d1c8 100644
+--- a/lib/libzutil/Makefile.am
++++ b/lib/libzutil/Makefile.am
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: CDDL-1.0
+ libzutil_la_CFLAGS  = $(AM_CFLAGS) $(LIBRARY_CFLAGS)
+ libzutil_la_CFLAGS += $(LIBBLKID_CFLAGS) $(LIBUDEV_CFLAGS)
++libzutil_la_CFLAGS += $(LIBCRYPTO_CFLAGS)
+ libzutil_la_CFLAGS += -fvisibility=hidden
+ 
+ libzutil_la_CPPFLAGS  = $(AM_CPPFLAGS)
+@@ -40,4 +41,4 @@ libzutil_la_LIBADD += \
+ 	-lrt
+ endif
+ 
+-libzutil_la_LIBADD += -lm $(LIBBLKID_LIBS) $(LIBUDEV_LIBS)
++libzutil_la_LIBADD += -lm $(LIBBLKID_LIBS) $(LIBUDEV_LIBS) $(LIBCRYPTO_LIBS)
+diff --git a/lib/libzutil/zutil_import.c b/lib/libzutil/zutil_import.c
+index 0357c44783..addca40d80 100644
+--- a/lib/libzutil/zutil_import.c
++++ b/lib/libzutil/zutil_import.c
+@@ -54,6 +54,7 @@
+ #include <sys/vdev_impl.h>
+ #include <sys/fs/zfs.h>
+ #include <sys/taskq.h>
++#include <openssl/evp.h>
+ 
+ #include <libzutil.h>
+ #include <libnvpair.h>
+@@ -1050,6 +1051,51 @@ label_offset(uint64_t size, int l)
+ 	    0 : size - VDEV_LABELS * sizeof (vdev_label_t)));
+ }
+ 
++static void
++label_cksum_bswap(zio_cksum_t *zc)
++{
++	for (int i = 0; i < 4; i++)
++		zc->zc_word[i] = BSWAP_64(zc->zc_word[i]);
++}
++
++/*
++ * Verify the embedded checksum of a vdev_phys_t read from the given offset,
++ * as the kernel does (ZIO_CHECKSUM_LABEL, SHA-256, verifier = offset).  The
++ * kernel rejects a label whose bytes sit anywhere but where they were
++ * written, so the scan must not pick a device for such a label either.
++ */
++static boolean_t
++label_cksum_valid(vdev_phys_t *vp, uint64_t offset)
++{
++	zio_eck_t *eck = (zio_eck_t *)((char *)vp + sizeof (*vp)) - 1;
++	zio_cksum_t expected, verifier, actual;
++	uint8_t digest[EVP_MAX_MD_SIZE];
++	boolean_t byteswap = (eck->zec_magic == BSWAP_64(ZEC_MAGIC));
++	boolean_t ok;
++	unsigned int len = 0;
++	int i;
++
++	ZIO_SET_CHECKSUM(&verifier, offset, 0, 0, 0);
++	if (byteswap)
++		label_cksum_bswap(&verifier);
++
++	expected = eck->zec_cksum;
++	eck->zec_cksum = verifier;
++	ok = (EVP_Digest(vp, sizeof (*vp), digest, &len, EVP_sha256(),
++	    NULL) == 1 && len == sizeof (actual));
++	eck->zec_cksum = expected;
++	if (!ok)
++		return (B_FALSE);
++
++	memcpy(&actual, digest, sizeof (actual));
++	for (i = 0; i < 4; i++)
++		actual.zc_word[i] = BE_64(actual.zc_word[i]);
++	if (byteswap)
++		label_cksum_bswap(&expected);
++
++	return (ZIO_CHECKSUM_EQUAL(actual, expected) ? B_TRUE : B_FALSE);
++}
++
+ /*
+  * The same description applies as to zpool_read_label below,
+  * except here we do it without aio, presumably because an aio call
+@@ -1106,6 +1152,11 @@ zpool_read_label_slow(int fd, nvlist_t **config, int *num_labels)
+ 			continue;
+ 		}
+ 
++		if (!label_cksum_valid(label, offset)) {
++			nvlist_free(*config);
++			continue;
++		}
++
+ 		if (expected_guid) {
+ 			if (expected_guid == guid)
+ 				count++;
+@@ -1253,6 +1304,11 @@ zpool_read_label(int fd, nvlist_t **config, int *num_labels)
+ 			continue;
+ 		}
+ 
++		if (!label_cksum_valid(&labels[l], aiocbs[l].aio_offset)) {
++			nvlist_free(*config);
++			continue;
++		}
++
+ 		if (expected_guid) {
+ 			if (expected_guid == guid)
+ 				count++;
+diff --git a/tests/runfiles/common.run b/tests/runfiles/common.run
+index a9fc328cfe..68781e89c1 100644
+--- a/tests/runfiles/common.run
++++ b/tests/runfiles/common.run
+@@ -537,7 +537,7 @@ tests = ['zpool_import_001_pos', 'zpool_import_002_pos',
+     'import_cachefile_shared_device',
+     'import_deadlist_damaged',
+     'import_devices_missing', 'import_log_missing',
+-    'import_paths_changed',
++    'import_misplaced_label', 'import_paths_changed',
+     'import_relax_metadata_damaged',
+     'import_rewind_brt_retry', 'import_rewind_config_changed',
+     'import_rewind_device_replaced',
+diff --git a/tests/zfs-tests/tests/Makefile.am b/tests/zfs-tests/tests/Makefile.am
+index 33f0f035d8..d85efc3301 100644
+--- a/tests/zfs-tests/tests/Makefile.am
++++ b/tests/zfs-tests/tests/Makefile.am
+@@ -1319,6 +1319,7 @@ nobase_dist_datadir_zfs_tests_tests_SCRIPTS += \
+ 	functional/cli_root/zpool_import/import_deadlist_damaged.ksh \
+ 	functional/cli_root/zpool_import/import_devices_missing.ksh \
+ 	functional/cli_root/zpool_import/import_log_missing.ksh \
++	functional/cli_root/zpool_import/import_misplaced_label.ksh \
+ 	functional/cli_root/zpool_import/import_paths_changed.ksh \
+ 	functional/cli_root/zpool_import/import_relax_metadata_damaged.ksh \
+ 	functional/cli_root/zpool_import/import_rewind_brt_retry.ksh \
+diff --git a/tests/zfs-tests/tests/functional/cli_root/zpool_import/import_misplaced_label.ksh b/tests/zfs-tests/tests/functional/cli_root/zpool_import/import_misplaced_label.ksh
+new file mode 100755
+index 0000000000..33b88e33ee
+--- /dev/null
++++ b/tests/zfs-tests/tests/functional/cli_root/zpool_import/import_misplaced_label.ksh
+@@ -0,0 +1,67 @@
++#!/bin/ksh -p
++# SPDX-License-Identifier: CDDL-1.0
++#
++# This file and its contents are supplied under the terms of the
++# Common Development and Distribution License ("CDDL"), version 1.0.
++# You may only use this file in accordance with the terms of version
++# 1.0 of the CDDL.
++#
++# A full copy of the text of the CDDL should have accompanied this
++# source.  A copy of the CDDL is also available via the Internet at
++# https://opensource.org/license/CDDL-1.0.
++#
++
++#
++# Copyright (c) 2026 Tigerblue77
++#
++
++. $STF_SUITE/tests/functional/cli_root/zpool_import/zpool_import.kshlib
++
++#
++# DESCRIPTION:
++#	A device holding a copy of a removed vdev's label at another slot
++#	than the one it was written at, so that its checksum is bad, is not
++#	taken for a member of the pool by the import scan.
++#
++# STRATEGY:
++#	1. Create a pool with three disks and write some data
++#	2. Save the first label of the first disk
++#	3. Remove the first disk from the pool, then export the pool
++#	4. Copy the saved label into the second label slot of a fourth disk
++#	5. Verify that zdb reports a bad label checksum on the fourth disk
++#	6. Verify that the pool imports, healthy, without the fourth disk
++#
++
++verify_runnable "global"
++
++typeset saved_label=$TEST_BASE_DIR/misplaced_label.$$
++
++function cleanup_misplaced
++{
++	rm -f $saved_label
++	cleanup
++}
++
++log_onexit cleanup_misplaced
++
++log_must zpool create $TESTPOOL1 $VDEV0 $VDEV1 $VDEV2
++log_must dd if=/dev/urandom of=/$TESTPOOL1/file bs=1M count=8
++log_must zpool sync $TESTPOOL1
++
++log_must dd if=$VDEV0 of=$saved_label bs=256k count=1
++
++log_must zpool remove -w $TESTPOOL1 $VDEV0
++log_must zpool export $TESTPOOL1
++
++log_must dd if=/dev/zero of=$VDEV3 bs=1M count=1 conv=notrunc
++log_must dd if=$saved_label of=$VDEV3 bs=256k seek=1 count=1 conv=notrunc
++log_must eval "zdb -l $VDEV3 | grep -q 'Bad label cksum'"
++
++log_must zpool import -d $DEVICE_DIR $TESTPOOL1
++log_must check_pool_healthy $TESTPOOL1
++log_mustnot eval "zpool status $TESTPOOL1 | grep -q '$VDEV3'"
++
++log_must zpool destroy $TESTPOOL1
++log_must dd if=/dev/zero of=$VDEV3 bs=1M count=1 conv=notrunc
++
++log_pass "A misplaced vdev label is not taken for a pool member."
+-- 
+2.43.0
+

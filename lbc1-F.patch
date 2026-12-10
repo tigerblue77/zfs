@@ -1,0 +1,40 @@
+diff --git a/lib/libzutil/zutil_import.c b/lib/libzutil/zutil_import.c
+index addca40d80..c8cad6d26a 100644
+--- a/lib/libzutil/zutil_import.c
++++ b/lib/libzutil/zutil_import.c
+@@ -54,6 +54,7 @@
+ #include <sys/vdev_impl.h>
+ #include <sys/fs/zfs.h>
+ #include <sys/taskq.h>
++#include <openssl/crypto.h>
+ #include <openssl/evp.h>
+ 
+ #include <libzutil.h>
+@@ -1560,6 +1561,18 @@ out:
+ 	return (error);
+ }
+ 
++/*
++ * The scan's threads may still be exiting when the process exits, and
++ * libcrypto's exit handler must not run while they free the per-thread
++ * state that verifying label checksums allocated, so free it here.
++ */
++static void
++zpool_open_task(void *arg)
++{
++	zpool_open_func(arg);
++	OPENSSL_thread_stop();
++}
++
+ /*
+  * Scan a list of directories for zfs devices.
+  */
+@@ -1668,7 +1681,7 @@ zpool_find_import_impl(libpc_handle_t *hdl, importargs_t *iarg,
+ 	    TASKQ_DYNAMIC);
+ 	for (slice = avl_first(cache); slice;
+ 	    (slice = avl_walk(cache, slice, AVL_AFTER)))
+-		(void) taskq_dispatch(tq, zpool_open_func, slice, TQ_SLEEP);
++		(void) taskq_dispatch(tq, zpool_open_task, slice, TQ_SLEEP);
+ 
+ 	taskq_wait(tq);
+ 	taskq_destroy(tq);
