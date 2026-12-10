@@ -85,15 +85,11 @@ last_run() {
 do_start() {
     local orig busy free run stamp t end
     [ "$(id -u)" = 0 ] || die "run it as root"
-    for t in awk sha256sum setsid nohup zpool df find sort; do
+    for t in awk sha256sum setsid nohup zpool df find sort paste; do
         command -v "$t" >/dev/null 2>&1 || die "$t not found"
     done
-    [ -r "$PARAM" ] && [ -w "$PARAM" ] || die "$PARAM missing or not writable (zfs module not loaded?)"
-    orig=$(readparam) || die "cannot read $PARAM"
-    [ "$orig" != "$B_VALUE" ] || die "zfs_immediate_write_sz is already $B_VALUE: A and B would be the same"
-    [ -r "$COLLECTOR" ] || die "$COLLECTOR missing"
-    printf '%s  %s\n' "$COLLECTOR_SHA256" "$COLLECTOR" | sha256sum -c --quiet - >/dev/null 2>&1 ||
-        die "$COLLECTOR does not match its pinned sha256"
+    # The lock first: a run killed during a B phase leaves the value at B,
+    # and the way out is restore, not the "already B" refusal below.
     if [ -d "$LOCK" ]; then
         run=$(current_run) || run=-
         if alive "$(cat "$LOCK/pid" 2>/dev/null)"; then
@@ -101,10 +97,16 @@ do_start() {
         fi
         die "an earlier run ($run) died without cleaning up; run first: bash $SELF restore"
     fi
+    [ -r "$PARAM" ] && [ -w "$PARAM" ] || die "$PARAM missing or not writable (zfs module not loaded?)"
+    orig=$(readparam) || die "cannot read $PARAM"
+    [ "$orig" != "$B_VALUE" ] || die "zfs_immediate_write_sz is already $B_VALUE: A and B would be the same"
+    [ -r "$COLLECTOR" ] || die "$COLLECTOR missing"
+    printf '%s  %s\n' "$COLLECTOR_SHA256" "$COLLECTOR" | sha256sum -c --quiet - >/dev/null 2>&1 ||
+        die "$COLLECTOR does not match its pinned sha256"
     busy=$(zpool status 2>/dev/null | awk '
         /^ *pool:/ { p = $2 }
-        /scrub in progress|resilver in progress|rebuild in progress/ { print p }' | sort -u | tr '\n' ' ')
-    [ -z "$busy" ] || die "a scrub, resilver or rebuild is running on: $busy- it would swamp the measurement; start again once it ends"
+        /scrub in progress|resilver in progress|rebuild in progress/ { print p }' | sort -u | paste -sd ' ' -)
+    [ -z "$busy" ] || die "a scrub, resilver or rebuild is running on $busy; it would swamp the measurement, start again once it ends"
     free=$(df -Pk "$BASE" | awk 'NR == 2 { print $4 }')
     [ "${free:-0}" -ge 307200 ] || die "less than 300 MB free in $BASE"
 
@@ -123,7 +125,7 @@ do_start() {
     sleep 2
     alive "$(cat "$LOCK/pid" 2>/dev/null)" || die "the run stopped at once; see $run/state and $run/run.log"
     t=$((4 * (SETTLE + PHASE + 15) + 30))
-    end=$(date -d "+$t seconds" +%H:%M 2>/dev/null) || end="in about $((t / 60)) min"
+    end=$(date -d "+$t seconds" '+%H:%M %Z' 2>/dev/null) || end="in about $((t / 60)) min"
     echo "Started: A=$orig B=$B_VALUE, 4 phases of ${SETTLE}s + ${PHASE}s, ends about $end."
     echo "You can close this terminal.  Progress, then the comparison:"
     echo "  bash $SELF status"
@@ -160,7 +162,17 @@ on_exit() {
     if [ ! -e "$RUN/summary.txt" ] && [ "$rc" -ne 0 ]; then
         log "stopped before the end (exit $rc)"
     fi
+    drop_unpacked
     rm -rf "$LOCK"
+}
+
+# Each finished phase leaves a directory and its .tar.gz; keep the tarball.
+# A phase cut short has no tarball, so its directory is the data and stays.
+drop_unpacked() {
+    local d
+    for d in "$RUN"/*/zfs-iowait-*; do
+        [ -d "$d" ] && [ -s "$d.tar.gz" ] && rm -rf "$d"
+    done
 }
 
 CPID=
@@ -215,10 +227,7 @@ do_run() {
     else
         log "the comparison failed; see $RUN/run.log"
     fi
-    for lab in "${LABELS[@]}"; do
-        find "$RUN/$lab" -mindepth 1 -maxdepth 1 -type d -name 'zfs-iowait-*' \
-            -exec rm -rf {} +
-    done
+    drop_unpacked
     log "done"
 }
 
@@ -253,7 +262,8 @@ FILENAME ~ /summary\.txt$/ && cur != "" && $1 == "r" && $4 == "w" {
 FILENAME ~ /summary-detail\.txt$/ && $2 == "p50/p99_ms" {
     p = $1
     split("total_r total_w disk_r disk_w syncq_w asyncq_w leaf_sync_w async_w", K, " ")
-    for (j = 1; j <= 8; j++) print K[j] ":" p "\t" after(K[j])
+    for (j = 1; j <= 6; j++) print K[j] ":" p "\t" after(K[j])
+    for (j = 7; j <= 8; j++) print K[j] ":" p "\t" ((dur > 0) ? sprintf("%.1f", after(K[j]) / dur) : "-")
 }
 FILENAME ~ /summary-detail\.txt$/ && $2 == "txgs" {
     print "txgs:" $1 "\t" $3; print "txg_mean:" $1 "\t" after("sync_mean_s")
@@ -273,7 +283,9 @@ function ratio(k, pick,  a, b, i, x) {
         if (!isnum(x)) return "-"
         if (i == 1 || i == 4) a += x; else b += x
     }
-    return (a > 0) ? sprintf("%.2f", b / a) : "-"
+    if (a <= 0) return "-"
+    if (b / a > 99.99) return ">100"
+    return sprintf("%.2f", b / a)
 }
 function row(title, k, pick,  i, s, x) {
     s = sprintf("%-30s", title)
@@ -292,11 +304,12 @@ END {
     row("host PSI io some %", "psi_some", 0)
     row("host PSI io full %", "psi_full", 0)
     row("host cpu iowait %", "iowait", 0)
-    row("ZIL commits/s", "zil_commit", 0)
-    row("ZIL itx/s indirect", "zil_ind", 0)
-    row("ZIL itx/s copied", "zil_cop", 0)
-    row("ZIL itx/s needcopy", "zil_ncp", 0)
-    row("ZIL log MB/s, pools without log", "zil_lwb", 0)
+    print "ZIL, all pools together:"
+    row("  commits/s", "zil_commit", 0)
+    row("  itx/s indirect", "zil_ind", 0)
+    row("  itx/s copied", "zil_cop", 0)
+    row("  itx/s needcopy", "zil_ncp", 0)
+    row("  MB/s on main vdevs", "zil_lwb", 0)
     for (j = 1; j <= np; j++) {
         p = PL[j]; lg = 0; idle = 0
         for (i = 1; i <= 4; i++) { if (V[i, "log:" p] == "1") lg = 1; if (V[i, "idle:" p] == "1") idle++ }
@@ -305,7 +318,8 @@ END {
         print "pool " p " (no log device):"
         row("  MB/s written", "wmb:" p, 0)
         row("  MB/s read", "rmb:" p, 0)
-        row("  sync writes leaf ops", "leaf_sync_w:" p, 0)
+        row("  sync leaf writes/s", "leaf_sync_w:" p, 0)
+        row("  async leaf writes/s", "async_w:" p, 0)
         row("  syncq write ms p50/p99", "syncq_w:" p, 1)
         row("  write total ms p50/p99", "total_w:" p, 1)
         row("  read total ms p50/p99", "total_r:" p, 1)
@@ -325,7 +339,7 @@ summarize() {
         dir=$(find "$RUN/$lab" -mindepth 1 -maxdepth 1 -type d -name 'zfs-iowait-*' | head -n 1)
         {
             printf 'param\t%s\n' "$(cut -f1 "$RUN/$lab.param")"
-            awk -v g="VM$GUEST" "$EXTRACT_AWK" "$dir/summary.txt" "$dir/summary-detail.txt"
+            awk -v g="VM$GUEST" -v dur="$((PHASE / 10 * 10))" "$EXTRACT_AWK" "$dir/summary.txt" "$dir/summary-detail.txt"
         } >"$RUN/$lab.tsv"
     done
     host=$(hostname 2>/dev/null)
