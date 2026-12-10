@@ -1,6 +1,6 @@
 TASK-1210-ZLV1 (from the coordinator session "main"): functional, about 60 minutes; 8 vCPU. Nothing is pushed or published. Report: /var/log/task-1210-zlv1/report.md and the same text as your final message, last line `TASK-1210-ZLV1 DONE`.
 
-Question: commit `5807106f8c1b` (fork branch rb1210-19913l, "zpool list: let -o show vdev properties on vdev rows", parent `03a489c79c`) lets `zpool list -o` take vdev properties and adds the test `cli_root/zpool_get/zpool_list_vdev_props`. It has been built and style-checked but never run. A second commit, `fb009aa6a8` (fork branch rb1210-zlu2, parent `03a489c79c`), makes `zpool list -v` print `-` for user properties and features on vdev rows. We want to know whether the first passes the ZFS Test Suite, alone and merged with the second.
+Question: commit `5807106f8c5ef77343b70c881ececa76eb752fd8` (fork branch rb1210-19913l, "zpool list: let -o show vdev properties on vdev rows", parent `03a489c79c`) lets `zpool list -o` take vdev properties and adds the test `cli_root/zpool_get/zpool_list_vdev_props`. It has been built and style-checked but never run. A second commit, `fb009aa6a89f84c364a61c200ee18166347749d4` (fork branch rb1210-zlu2, parent `03a489c79c`), makes `zpool list -v` print `-` for user properties and features on vdev rows. We want to know whether the first passes the ZFS Test Suite, alone and merged with the second.
 
 **Time limit:** the report must be your final message within 80 minutes of the start of step 0, whatever happened; say what was not run.
 
