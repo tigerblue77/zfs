@@ -404,6 +404,7 @@ do_restore() {
     [ "$v" = "$orig" ] || die "zfs_immediate_write_sz reads $v, not $orig"
     RUN=$run
     log "restored zfs_immediate_write_sz to $orig (restore command)"
+    drop_unpacked
     rm -rf "$LOCK"
     echo "zfs_immediate_write_sz is back to $orig."
 }
