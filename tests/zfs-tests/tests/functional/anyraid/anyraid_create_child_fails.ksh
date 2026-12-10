@@ -63,7 +63,11 @@ cat $OUT
 log_must grep -q "one or more devices could not be opened" $OUT
 log_mustnot poolexists $TESTPOOL
 
-log_must umount $MNT
+#
+# The taskq thread that failed to open vdev.0 also closed it, and the kernel
+# releases a file closed by a kernel thread a few milliseconds later.
+#
+log_must_busy umount $MNT
 log_must truncate -s 768M $DIR/vdev.0
 log_must zpool create -f $TESTPOOL anymirror1 $DIR/vdev.{0,1,2}
 log_must check_state $TESTPOOL "" "online"
