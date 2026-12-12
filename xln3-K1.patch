@@ -1,0 +1,15 @@
+diff --git a/module/os/linux/zfs/zpl_xattr.c b/module/os/linux/zfs/zpl_xattr.c
+index f3d0e568a1..e9a8646a44 100644
+--- a/module/os/linux/zfs/zpl_xattr.c
++++ b/module/os/linux/zfs/zpl_xattr.c
+@@ -596,9 +596,7 @@ zpl_xattr_set_dir(struct inode *ip, const char *name, const void *value,
+ 	 */
+ 	error = -zfs_freesp(xzp, 0, 0, xattr_mode, TRUE);
+ 	if (error == 0) {
+-		error = zpl_xattr_write(xzp, value, size,
+-		    strcmp(name, XATTR_NAME_POSIX_ACL_ACCESS) == 0 ||
+-		    strcmp(name, XATTR_NAME_POSIX_ACL_DEFAULT) == 0);
++		error = zpl_xattr_write(xzp, value, size, B_TRUE);
+ 	}
+ 
+ 	atomic_dec_32(&xzp->z_sync_cnt);

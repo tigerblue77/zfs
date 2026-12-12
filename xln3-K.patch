@@ -1,0 +1,40 @@
+diff --git a/module/os/linux/zfs/zpl_xattr.c b/module/os/linux/zfs/zpl_xattr.c
+index f3d0e568a1..37e103d01e 100644
+--- a/module/os/linux/zfs/zpl_xattr.c
++++ b/module/os/linux/zfs/zpl_xattr.c
+@@ -576,14 +576,6 @@ zpl_xattr_set_dir(struct inode *ip, const char *name, const void *value,
+ 	    strcmp(name, XATTR_NAME_POSIX_ACL_DEFAULT) == 0))
+ 		zil_async_to_sync(ITOZSB(ip)->z_log, ITOZ(ip)->z_id);
+ 
+-	/*
+-	 * Only the owner is fsync()ed, which commits only its own async
+-	 * itxs.  Log the truncate and the write as sync, as zfs_open()
+-	 * does for an O_SYNC open.
+-	 */
+-	if (atomic_inc_32_nv(&xzp->z_sync_cnt) == 1)
+-		zil_async_to_sync(ZTOZSB(xzp)->z_log, xzp->z_id);
+-
+ 	/*
+ 	 * A write's log record takes its data when a commit writes it, with
+ 	 * the length the write had.  A record of a POSIX ACL that still
+@@ -596,12 +588,16 @@ zpl_xattr_set_dir(struct inode *ip, const char *name, const void *value,
+ 	 */
+ 	error = -zfs_freesp(xzp, 0, 0, xattr_mode, TRUE);
+ 	if (error == 0) {
+-		error = zpl_xattr_write(xzp, value, size,
+-		    strcmp(name, XATTR_NAME_POSIX_ACL_ACCESS) == 0 ||
+-		    strcmp(name, XATTR_NAME_POSIX_ACL_DEFAULT) == 0);
++		error = zpl_xattr_write(xzp, value, size, B_TRUE);
+ 	}
+ 
+-	atomic_dec_32(&xzp->z_sync_cnt);
++	/*
++	 * Only the owner is fsync()ed, which commits only its own async
++	 * itxs.  Move the truncate and the write to the sync list once
++	 * both are logged: as sync itxs, a commit for another file could
++	 * write the truncate before the write is logged.
++	 */
++	zil_async_to_sync(ZTOZSB(xzp)->z_log, xzp->z_id);
+ out:
+ 	if (error == 0) {
+ 		zpl_inode_set_ctime_to_ts(ip, current_time(ip));
