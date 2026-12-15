@@ -1,0 +1,220 @@
+From 77ab5dcecaf6eecc20cac2ea5481025288d8ae5a Mon Sep 17 00:00:00 2001
+From: George Melikov <mail@gmelikov.ru>
+Date: Wed, 2 Sep 2026 09:35:48 +0000
+Subject: [PATCH] ZTS: make raidz expansion pause wait actually wait
+
+The three raidz expansion tests pause a reflow by setting
+RAIDZ_EXPAND_MAX_REFLOW_BYTES, then call wait_expand_paused() before
+snapshotting the vdevs.  That helper polled for progress with:
+
+    zpool status $TESTPOOL | grep 'copied out of' | awk '{print $1}'
+
+but "copied out of" is the device removal wording printed by
+print_removal_status().  A raidz expansion is reported by
+print_raidz_expand_status() as:
+
+    223M / 320M copied at 2.23M/s, 69.57% done, 00:00:43 to go
+
+The grep therefore never matched.  Both variables stayed empty, the
+loop's "$oldcopied != $newcopied" test compared "" against "" and
+returned after a single sleep, so the helper waited about two seconds
+regardless of what the reflow was doing.  Both the expansion wording
+and this grep arrived together in 5caeef02f ("RAID-Z expansion
+feature"), so it has never worked.
+
+On a fast machine the reflow reaches the pause offset inside that
+window and the tests pass by luck.  On a slow or loaded machine it is
+still running when the test exports the pool and copies the vdev files
+with dd, so the copies are taken mid-reflow; the subsequent import and
+scrub then report checksum errors and data errors.  This is the
+failure described in #16421.
+
+Match the expansion wording instead, and stop waiting on either state
+that ends a reflow: it paused at the offset, or it ran to completion.
+Completion is normal in raidz_expand_005_pos, where the pause offset
+grows by random increments and can exceed what is left to reflow.  The
+expansion can then already be complete when the helper is called again
+for the next offset, so read the state from "expansion of ... in
+progress" rather than inferring it from progress having gone away.
+Bound the wait so a reflow that neither pauses nor completes fails the
+test rather than running to the harness timeout.
+
+The three copies of the helper were identical, so move it to
+libtest.shlib as wait_raidz_expand_paused(), taking the pool and a
+timeout like the other wait_* helpers there.
+
+Reviewed-by: Brian Behlendorf <behlendorf1@llnl.gov>
+Signed-off-by: George Melikov <mail@gmelikov.ru>
+Closes #19034
+---
+ tests/zfs-tests/include/libtest.shlib         | 40 +++++++++++++++++++
+ .../functional/raidz/raidz_expand_001_pos.ksh | 17 +-------
+ .../functional/raidz/raidz_expand_003_pos.ksh | 16 +-------
+ .../functional/raidz/raidz_expand_005_pos.ksh | 17 +-------
+ 4 files changed, 44 insertions(+), 46 deletions(-)
+
+diff --git a/tests/zfs-tests/include/libtest.shlib b/tests/zfs-tests/include/libtest.shlib
+index eb8a36e860..629dff1925 100644
+--- a/tests/zfs-tests/include/libtest.shlib
++++ b/tests/zfs-tests/include/libtest.shlib
+@@ -3217,6 +3217,46 @@ function wait_resilvered #pool timeout
+        done
+ }
+ 
++# Wait for a raidz expansion to stop reflowing
++#
++# The raidz expansion tests pause a reflow by setting the tunable
++# RAIDZ_EXPAND_MAX_REFLOW_BYTES, then inspect the pool while it is
++# stopped.  A pause offset at or past the end of the reflow lets the
++# expansion run to completion instead, and it may already have completed
++# before this is called, so both states end the wait.
++#
++# $1 pool name
++# $2 timeout
++#
++function wait_raidz_expand_paused #pool timeout
++{
++	typeset pool=${1:-$TESTPOOL}
++	typeset -i timeout=${2:-300}
++	typeset -i t0=$SECONDS
++	typeset status
++	typeset oldcopied=''
++	typeset newcopied=''
++
++	while :; do
++		status=$(zpool status $pool)
++
++		# Nothing is left to wait for once it is no longer running.
++		echo "$status" | grep -q 'expansion of .* in progress' || return
++
++		# It has paused once the amount copied stops changing.
++		newcopied=$(echo "$status" | grep ' copied at ' | \
++		    awk '{print $1}')
++		[[ -n $newcopied && $newcopied == "$oldcopied" ]] && return
++		oldcopied=$newcopied
++
++		if ((SECONDS - t0 > timeout)); then
++			log_fail "expansion of $pool neither paused nor" \
++			    "completed in $timeout seconds"
++		fi
++		sleep 1
++	done
++}
++
+ # Backup the zed.rc in our test directory so that we can edit it for our test.
+ #
+ # Returns: Backup file name.  You will need to pass this to zed_rc_restore().
+diff --git a/tests/zfs-tests/tests/functional/raidz/raidz_expand_001_pos.ksh b/tests/zfs-tests/tests/functional/raidz/raidz_expand_001_pos.ksh
+index 57676f29fc..2a432f6725 100755
+--- a/tests/zfs-tests/tests/functional/raidz/raidz_expand_001_pos.ksh
++++ b/tests/zfs-tests/tests/functional/raidz/raidz_expand_001_pos.ksh
+@@ -56,21 +56,6 @@ function cleanup
+ 	log_must set_tunable64 RAIDZ_EXPAND_MAX_REFLOW_BYTES 0
+ }
+ 
+-function wait_expand_paused
+-{
+-	oldcopied='0'
+-	newcopied='1'
+-	while [[ $oldcopied != $newcopied ]]; do
+-		oldcopied=$newcopied
+-		sleep 2
+-		newcopied=$(zpool status $TESTPOOL | \
+-		    grep 'copied out of' | \
+-		    awk '{print $1}')
+-		log_note "newcopied=$newcopied"
+-	done
+-	log_note "paused at $newcopied"
+-}
+-
+ function test_resilver # <pool> <parity> <dir>
+ {
+ 	typeset pool=$1
+@@ -133,7 +118,7 @@ function test_scrub # <pool> <parity> <dir>
+ 	randbyte=$(( ((RANDOM<<15) + RANDOM) % $reflow_size ))
+ 	log_must set_tunable64 RAIDZ_EXPAND_MAX_REFLOW_BYTES $randbyte
+ 	log_must zpool attach $TESTPOOL ${raid}-0 $dir/dev-$devs
+-	wait_expand_paused
++	wait_raidz_expand_paused $TESTPOOL
+ 
+ 	log_must zpool export $pool
+ 
+diff --git a/tests/zfs-tests/tests/functional/raidz/raidz_expand_003_pos.ksh b/tests/zfs-tests/tests/functional/raidz/raidz_expand_003_pos.ksh
+index 9c7c64df92..ccdf597630 100755
+--- a/tests/zfs-tests/tests/functional/raidz/raidz_expand_003_pos.ksh
++++ b/tests/zfs-tests/tests/functional/raidz/raidz_expand_003_pos.ksh
+@@ -52,20 +52,6 @@ function cleanup
+ 	log_must set_tunable64 RAIDZ_EXPAND_MAX_REFLOW_BYTES 0
+ }
+ 
+-function wait_expand_paused
+-{
+-	oldcopied='0'
+-	newcopied='1'
+-	# wait until reflow copied value stops changing
+-	while [[ $oldcopied != $newcopied ]]; do
+-		oldcopied=$newcopied
+-		sleep 1
+-		newcopied=$(zpool status $TESTPOOL | \
+-		    grep 'copied out of' | \
+-		    awk '{print $1}')
+-	done
+-}
+-
+ log_onexit cleanup
+ 
+ log_must set_tunable32 EMBEDDED_SLOG_MIN_MS 99999
+@@ -108,7 +94,7 @@ for disk in ${disks[$(($nparity+2))..$devs]}; do
+ 	log_must set_tunable64 RAIDZ_EXPAND_MAX_REFLOW_BYTES $pause
+ 
+ 	log_must zpool attach $pool ${raid}-0 $disk
+-	wait_expand_paused
++	wait_raidz_expand_paused $pool
+ 
+ 	kill_if_running $pid0
+ 	kill_if_running $pid1
+diff --git a/tests/zfs-tests/tests/functional/raidz/raidz_expand_005_pos.ksh b/tests/zfs-tests/tests/functional/raidz/raidz_expand_005_pos.ksh
+index be54ca2c0b..0f01ecd785 100755
+--- a/tests/zfs-tests/tests/functional/raidz/raidz_expand_005_pos.ksh
++++ b/tests/zfs-tests/tests/functional/raidz/raidz_expand_005_pos.ksh
+@@ -58,19 +58,6 @@ function cleanup
+ 	log_must set_tunable32 SCRUB_AFTER_EXPAND $original_scrub_after_expand
+ }
+ 
+-function wait_expand_paused
+-{
+-	oldcopied='0'
+-	newcopied='1'
+-	while [[ $oldcopied != $newcopied ]]; do
+-		oldcopied=$newcopied
+-		sleep 1
+-		newcopied=$(zpool status $TESTPOOL | \
+-		    grep 'copied out of' | \
+-		    awk '{print $1}')
+-	done
+-}
+-
+ log_onexit cleanup
+ 
+ function test_replace # <pool> <devices> <parity>
+@@ -142,7 +129,7 @@ for disk in ${disks[$(($nparity+2))..$devs]}; do
+ 	log_must zpool attach $pool ${raid}-0 $disk
+ 	devices="$devices $disk"
+ 
+-	wait_expand_paused
++	wait_raidz_expand_paused $pool
+ 
+ 	for (( i=0; i<2; i++ )); do
+ 		test_replace $pool "$devices" $nparity
+@@ -152,7 +139,7 @@ for disk in ${disks[$(($nparity+2))..$devs]}; do
+ 		    reflow_size) / 4))
+ 		log_must set_tunable64 RAIDZ_EXPAND_MAX_REFLOW_BYTES $pause
+ 
+-		wait_expand_paused
++		wait_raidz_expand_paused $pool
+ 	done
+ 
+ 	# Set pause past largest possible value for this pool
+-- 
+2.43.0
+
