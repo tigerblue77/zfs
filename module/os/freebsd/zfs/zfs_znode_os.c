@@ -1772,6 +1772,11 @@ zfs_freesp(znode_t *zp, uint64_t off, uint64_t len, int flag, boolean_t log)
 	if (error || !log)
 		return (error);
 log:
+	if (zio_injection_enabled) {
+		int ignored = 0;
+		(void) zio_handle_func_injection(dmu_objset_spa(zfsvfs->z_os),
+		    "zfs_freesp:changed", &ignored);
+	}
 	tx = dmu_tx_create(zfsvfs->z_os);
 	dmu_tx_hold_sa(tx, zp->z_sa_hdl, ZFS_SEQ_MAY_GROW(zp));
 	zfs_sa_upgrade_txholds(tx, zp);
