@@ -390,9 +390,9 @@ spa_vdev_remove_aux(nvlist_t *config, const char *name, nvlist_t **dev,
 static spa_vdev_removal_t *
 spa_vdev_removal_create(vdev_t *vd)
 {
-	spa_vdev_removal_t *svr = kmem_zalloc(sizeof (*svr), KM_SLEEP);
-	mutex_init(&svr->svr_lock, NULL, MUTEX_DEFAULT, NULL);
-	cv_init(&svr->svr_cv, NULL, CV_DEFAULT, NULL);
+	spa_vdev_removal_t *svr = &vd->vdev_spa->spa_vdev_removal_state;
+
+	ASSERT0P(svr->svr_thread);
 	svr->svr_allocd_segs = zfs_range_tree_create_flags(
 	    NULL, ZFS_RANGE_SEG64, NULL, 0, 0,
 	    ZFS_RT_F_DYN_NAME, vdev_rt_name(vd, "svr_allocd_segs"));
@@ -421,9 +421,6 @@ spa_vdev_removal_destroy(spa_vdev_removal_t *svr)
 	}
 
 	zfs_range_tree_destroy(svr->svr_allocd_segs);
-	mutex_destroy(&svr->svr_lock);
-	cv_destroy(&svr->svr_cv);
-	kmem_free(svr, sizeof (*svr));
 }
 
 /*
@@ -873,7 +870,7 @@ spa_finish_removal(spa_t *spa, dsl_scan_state_t state, dmu_tx_t *tx)
 	spa_vdev_removal_t *svr = spa->spa_vdev_removal;
 	ASSERT3U(dmu_tx_get_txg(tx), ==, spa_syncing_txg(spa));
 
-	/* Ensure the removal thread has completed before we free the svr. */
+	/* Ensure the removal thread has completed before we clear the svr. */
 	spa_vdev_remove_suspend(spa);
 
 	ASSERT(state == DSS_FINISHED || state == DSS_CANCELED);
@@ -1896,9 +1893,10 @@ spa_vdev_remove_suspend(spa_t *spa)
 	    ZINJECT_POINT(spa, "vdev_removal:suspend", NULL));
 
 	mutex_enter(&svr->svr_lock);
-	svr->svr_thread_exit = B_TRUE;
-	while (svr->svr_thread != NULL)
+	while (svr->svr_thread != NULL) {
+		svr->svr_thread_exit = B_TRUE;
 		cv_wait(&svr->svr_cv, &svr->svr_lock);
+	}
 	svr->svr_thread_exit = B_FALSE;
 	mutex_exit(&svr->svr_lock);
 }
