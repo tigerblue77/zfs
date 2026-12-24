@@ -1891,6 +1891,10 @@ spa_vdev_remove_suspend(spa_t *spa)
 	if (svr == NULL)
 		return;
 
+	/* The sync that ends a removal comes here too: don't hold it. */
+	(void) (!dsl_pool_sync_context(spa_get_dsl(spa)) &&
+	    ZINJECT_POINT(spa, "vdev_removal:suspend", NULL));
+
 	mutex_enter(&svr->svr_lock);
 	svr->svr_thread_exit = B_TRUE;
 	while (svr->svr_thread != NULL)
