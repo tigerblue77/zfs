@@ -95,6 +95,12 @@ function failmode_sync_test
 	# zil_commit() should have noticed the suspend by now
 	typeset -i zilerr=$(kstat zil.zil_commit_error_count)
 
+	# with failmode=continue, the suspend wakes the helper up with an error,
+	# but the helper can still need a moment to exit
+	if [[ $failmode = "continue" ]] ; then
+		wait_for 10 is_process_exited $pid
+	fi
+
 	# see if the helper program blocked
 	typeset -i blocked
 	if kill -0 $pid ; then
