@@ -147,6 +147,11 @@ dontcache_reason = 'Kernel RWF_DONTCACHE support required'
 kmemleak_reason = 'Skipped when kmemleak and CPU mitigations are enabled'
 
 #
+# Some tests need the debug condense type, which non-debug builds don't have.
+#
+debug_reason = 'Build configured with --enable-debug required'
+
+#
 # Some statx fields are not supported by all kernels
 #
 statx_reason = 'Needed statx(2) field not supported on this kernel'
@@ -207,8 +212,10 @@ maybe = {
     'cli_root/zfs_load-key/zfs_load-key_initramfs':
         ['SKIP', 'initramfs-tools might be not available'],
     'cli_root/zfs_unshare/zfs_unshare_006_pos': ['SKIP', na_reason],
+    'cli_root/zpool_condense/zpool_condense_basic': ['SKIP', debug_reason],
     'cli_root/zpool_import/import_devices_missing': ['FAIL', 16669],
     'cli_root/zpool_trim/setup': ['SKIP', trim_reason],
+    'cli_root/zpool_wait/zpool_wait_condense': ['SKIP', debug_reason],
     'delegate/setup': ['SKIP', exec_reason],
     'fallocate/fallocate_punch-hole': ['SKIP', fspacectl_reason],
     'history/history_005_neg': ['FAIL', 6680],

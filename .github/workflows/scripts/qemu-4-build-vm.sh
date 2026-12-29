@@ -413,6 +413,11 @@ if [ -n "$ENABLE_DEBUG" ] ; then
   extra="${extra} --enable-debug"
 fi
 
+# Keep the injection points of a debug build, so that the same tests run.
+if [[ "$OS" == *-nodebug ]] ; then
+  extra="${extra} --enable-inject-points"
+fi
+
 if [ -n "$CUSTOM_BRANCH" ] ; then
   git fetch --unshallow
   git checkout $CUSTOM_BRANCH

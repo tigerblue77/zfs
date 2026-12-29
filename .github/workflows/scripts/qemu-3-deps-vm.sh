@@ -252,7 +252,7 @@ case "$1" in
     for i in $(find /lib/modules -name zfs -type d); do sudo rm -rvf $i; done
     echo "##[endgroup]"
     ;;
-  ubuntu26)
+  ubuntu26*)
     debian
     echo "##[group]Install Ubuntu specific"
     # Skip linux-modules-extra which is already installed
@@ -362,7 +362,7 @@ case "$1" in
     echo 'GRUB_TERMINAL_INPUT="serial console"' | sudo tee -a /etc/default/grub >/dev/null
     echo 'GRUB_TERMINAL_OUTPUT="serial console"' | sudo tee -a /etc/default/grub >/dev/null
     ;;
-  ubuntu24|ubuntu26)
+  ubuntu24|ubuntu26*)
     GRUB_CFG="/boot/grub/grub.cfg"
     GRUB_MKCONFIG="grub-mkconfig"
     echo 'GRUB_DISABLE_OS_PROBER="false"' \

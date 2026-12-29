@@ -231,6 +231,11 @@ Auto-selected by CI type (`full` is the default, and push runs use it):
 - `quick`: almalinux 8/9/10, debian 12, fedora 45, ubuntu 26;
   FreeBSD 15.2-STABLE
 
+These targets build ZFS with `--enable-debug`.  `full` and `linux` also
+include `ubuntu26-nodebug`, which builds it without, as releases are, to
+find what only fails when `ASSERT()` compiles out.  It is configured with
+`--enable-inject-points`, so that it runs the same tests.
+
 Available via `specific_os` or `ZTS_OS_OVERRIDE`:
 
 - archlinux, tumbleweed
