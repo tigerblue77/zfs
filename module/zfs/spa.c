@@ -6534,6 +6534,7 @@ static int
 spa_load_retry(spa_t *spa, spa_load_state_t state)
 {
 	spa_mode_t mode = spa->spa_mode;
+	int async_suspended = spa->spa_async_suspended;
 
 	spa_unload(spa);
 	spa_deactivate(spa);
@@ -6541,7 +6542,12 @@ spa_load_retry(spa_t *spa, spa_load_state_t state)
 	spa->spa_load_max_txg = spa->spa_uberblock.ub_txg - 1;
 
 	spa_activate(spa, mode);
-	spa_async_suspend(spa);
+
+	/*
+	 * spa_activate() resets spa_async_suspended.  An import has suspended
+	 * the async tasks and resumes them later, an open does neither.
+	 */
+	spa->spa_async_suspended = async_suspended;
 
 	spa_load_note(spa, "spa_load_retry: rewind, max txg: %llu",
 	    (u_longlong_t)spa->spa_load_max_txg);

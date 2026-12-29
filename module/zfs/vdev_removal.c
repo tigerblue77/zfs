@@ -656,15 +656,10 @@ spa_restart_removal(spa_t *spa)
 		return;
 
 	/*
-	 * In general when this function is called there is no
-	 * removal thread running. The only scenario where this
-	 * is not true is during spa_import() where this function
-	 * is called twice [once from spa_import_impl() and
-	 * spa_async_resume()]. Thus, in the scenario where we
-	 * import a pool that has an ongoing removal we don't
-	 * want to spawn a second thread.
+	 * An import loads the pool with its async tasks suspended, and can
+	 * still fail after that.  Leave the removal to spa_async_resume().
 	 */
-	if (svr->svr_thread != NULL)
+	if (spa->spa_async_suspended || svr->svr_thread != NULL)
 		return;
 
 	if (!spa_writeable(spa))
