@@ -1079,7 +1079,7 @@ tests = ['removal_all_vdev', 'removal_cancel', 'removal_check_space',
     'removal_with_resilver', 'removal_scrub_after_replace',
     'removal_spare_damage', 'removal_split_resilver',
     'removal_with_rebuild', 'removal_with_split_damage',
-    'removal_import_unreadable_mapping']
+    'removal_import_unreadable_mapping',
     'removal_with_offline_dest']
 tags = ['functional', 'removal']
 
